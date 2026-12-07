@@ -155,6 +155,8 @@ struct PopoverView: View {
     @State private var hovered: String?
     @State var busy: String?             // the run that is out: "plan"
     @State var said: String?             // Turi's one line: nothing to propose, or why it could not
+    @State var moreTime = false          // "לשנות זמן או לנעול" is open: the lengths and the lock
+    @State var moreDay = false           // the rest is open: the brief's rows, the lane's other tickets, today's calendar
     @State private var ending = false    // "לסיים את הבלוק" is being held
 
     var body: some View {
@@ -173,46 +175,154 @@ struct PopoverView: View {
 
     private var lane: Lane? { model.config.lanes.first { $0.id == model.laneID } }
 
-    // MARK: Between blocks: one question, and under it the answer: lane, goal, length
+    // MARK: Between blocks: one question, a lane, a goal and one button. The rest is one click away (D87)
 
     private var idle: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            let briefed = model.assistantReady && model.brief != nil      // Turi is in the brief's card, once on the screen
+        let offer = offer
+        return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
-                if model.config.look.turi, !briefed { TuriView(name: turi, height: 54) }
+                if model.config.look.turi, offer?.lead != .turi { TuriView(name: turi, height: 40) }      // else Turi is in the offer
                 Text("על מה עובדים עכשיו?").font(Theme.headline(38)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            if briefed { turiSays(nil) } else if model.today.split {
+            if model.today.split {
                 Text(Self.splitLine(model.today.leaks)).font(Theme.body(13.5)).foregroundStyle(Theme.ink2)
-                    .padding(.top, -8)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, -8)
             }
             LaneTabs(lanes: model.config.lanes, selected: model.laneID) { lane in withAnimation(.snappy(duration: 0.2)) { model.pick(lane) } }
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
                 TurField(placeholder: "מה רוצים לסיים בבלוק הזה? לא חובה", text: $model.goal, autofocus: true, ring: false) { start() }
-                waiting
+                if let offer, model.goal != offer.goal { offerRow(offer) }       // once chosen it is in the field, and its row goes
+                if moreDay { rest(offer) }
+            }
+            if moreTime {
+                VStack(alignment: .leading, spacing: 12) {
+                    Choices(values: Lane.lengths + [Lane.stopwatch], current: model.minutes, fit: false,
+                            label: { $0 == Lane.stopwatch ? "סטופר" : "\($0) דק׳" }, set: { model.minutes = $0 })
+                    if let last = model.today.last[model.laneID], last.plannedMinutes > 0, last.focusedSeconds >= 60 {
+                        Text("בפעם הקודמת תכננת \(last.plannedMinutes) דקות, ולקח \(last.focusedSeconds / 60)")
+                            .font(Theme.body(12.5)).foregroundStyle(Theme.paperInk2).padding(.top, -4)
+                    }
+                    LockRow(isOn: $model.locked)
+                }
             }
             VStack(alignment: .leading, spacing: 8) {
-                SectionLabel("לכמה זמן?", trailing: model.today.last[model.laneID].flatMap { last in
-                    last.plannedMinutes > 0 && last.focusedSeconds >= 60 ? "בפעם הקודמת תכננת \(last.plannedMinutes) דקות, ולקח \(last.focusedSeconds / 60)" : nil
-                })
-                Choices(values: Lane.lengths + [Lane.stopwatch], current: model.minutes, fit: false,
-                        label: { $0 == Lane.stopwatch ? "סטופר" : "\($0) דק׳" }, set: { model.minutes = $0 })
-            }
-            LockRow(isOn: $model.locked)
-            Button(action: start) {
-                HStack(spacing: 8) {
-                    if model.locked { Image(systemName: "lock").font(.system(size: 14, weight: .medium)) }
-                    Text(startTitle)
+                Button(action: start) {
+                    HStack(spacing: 8) {
+                        if model.locked { Image(systemName: "lock").font(.system(size: 14, weight: .medium)) }
+                        Text(startTitle)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
+                .buttonStyle(TurButton(filled: true))
+                .keyboardShortcut(.defaultAction)
+                quiet
             }
-            .buttonStyle(TurButton(filled: true))
-            .keyboardShortcut(.defaultAction)
-            if model.assistantReady { day }
             if model.remindersDown { Text(Self.remindersLine).font(Theme.body(12.5)).foregroundStyle(Theme.paperInk2) }
-            if !briefed { wall }                     // the brief took its place: the card stays one screen high
         }
         .padding(20)
+        .onDisappear {                               // the card opens short every time
+            moreTime = false
+            moreDay = false
+        }
+    }
+
+    /// The one thing offered under the goal: Turi's first step when there is a brief, else where the lane stopped,
+    /// else the lane's next waiting ticket.
+    private struct Offer {
+        enum Lead: Equatable { case turi, stop, ticket(Int?) }
+        let lead: Lead
+        let text: String
+        let small: String
+        let act: String
+        let goal: String
+    }
+
+    private var offer: Offer? {
+        if model.assistantReady, let brief = model.brief, !brief.firstStep.isEmpty {
+            return Offer(lead: .turi, text: brief.firstStep, small: "טורי מציע להתחיל מכאן", act: "לבחור", goal: brief.startTitle ?? brief.firstStep)
+        }
+        if let stop = lane.flatMap({ model.state.stops?[$0.id] }) {
+            return Offer(lead: .stop, text: stop, small: "כאן עצרת בפעם הקודמת", act: "להמשיך", goal: stop)
+        }
+        return laneTickets.first.map {
+            Offer(lead: .ticket(ContextLine.number(in: $0.notes)), text: $0.title, small: "הבא בתור ב\(lane?.name ?? "")", act: "לבחור", goal: $0.title)
+        }
+    }
+
+    /// The lane's waiting tickets, the ones for today first.
+    private var laneTickets: [Reminders.Item] {
+        let due = Set(model.dueToday.map(\.id))
+        let mine = lane.map { l in model.items.filter { $0.list == l.list } } ?? []
+        return mine.filter { due.contains($0.id) } + mine.filter { !due.contains($0.id) }
+    }
+
+    private func offerRow(_ offer: Offer) -> some View {
+        Button {
+            // Turi's step is about a ticket: the ticket becomes the goal, on its own lane.
+            if offer.lead == .turi, model.brief?.startTitle != nil { model.startFromBrief() } else { model.goal = offer.goal }
+        } label: {
+            HStack(spacing: 12) {
+                switch offer.lead {
+                case .turi: if model.config.look.turi { TuriView(name: turi, height: 30) }
+                case .stop: Image(systemName: "play").font(.system(size: 14)).foregroundStyle(Theme.paperInk2).frame(width: 24)
+                case .ticket(let number): Stub(number: number)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(offer.text).font(Theme.body(14.5, bold: true)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                    Text(offer.small).font(Theme.body(12.5)).foregroundStyle(Theme.paperInk2)
+                }
+                Spacer(minLength: 0)
+                Text(offer.act).modifier(ActLook())
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(Theme.paper2, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(offer.act): \(offer.text)")
+        .accessibilityHint("להפוך למטרה של הבלוק")
+    }
+
+    /// Under the button, in small: the ways to what is not on the card, and the assistant's two runs.
+    /// A run that failed says why on a line of its own.
+    private var quiet: some View {
+        let planning = busy == "plan"
+        let assistant = model.assistantReady
+        let failed = planning || model.briefing ? nil : said ?? model.briefSaid
+        let note = assistant ? failed ?? (model.assistantAtCap && model.nextRow() == nil ? model.capLine : nil) : nil
+        return VStack(alignment: .leading, spacing: 0) {
+            if let note { Text(note).fixedSize(horizontal: false, vertical: true).padding(.vertical, 4) }
+            Flow(spacing: 16, lineSpacing: 0) {
+                if !moreTime { link("לשנות זמן או לנעול") { moreTime = true } }
+                if !moreDay, let more = moreTitle { link(more) { moreDay = true } }
+                if moreTime || moreDay {
+                    link("להראות פחות") {
+                        moreTime = false
+                        moreDay = false
+                    }
+                }
+                if assistant {
+                    if planning || model.briefing {
+                        Text(planning ? "טורי מתכנן…" : "טורי כותב תקציר…").frame(minHeight: 24)
+                    } else if model.nextRow() != nil {
+                        link("לחזור לתוכנית של היום") { model.pickNextRow() }
+                    } else if !model.assistantAtCap {
+                        if model.brief == nil { link("לכתוב לי תקציר") { model.writeBrief() } }
+                        link("לתכנן לי את היום") { makePlan(replan: false) }
+                    }
+                }
+            }
+        }
+        .font(Theme.body(12.5)).foregroundStyle(Theme.paperInk2)
+    }
+
+    /// What "more" would open, named by what is there; nil when there is nothing.
+    private var moreTitle: String? {
+        if model.assistantReady, model.brief != nil { return "מה עוד היום" }
+        let waiting = laneTickets.count + (lane.flatMap { model.state.stops?[$0.id] } == nil ? 0 : 1)
+        if waiting > 1 { return "עוד מחכים ב\(lane?.name ?? "")" }
+        return model.events.isEmpty ? nil : "היום ביומן"
     }
 
     /// Turi is the day's mirror: split after two leaks, and one clean block brings him back.
@@ -236,39 +346,13 @@ struct PopoverView: View {
 
     // MARK: The assistant on the card: a plan for the day, on a click
 
-    /// Under the button, when the assistant is on: the way to a brief and to a plan, or back to the plan there is.
-    /// A run that failed says why on a line of its own.
-    private var day: some View {
-        let failed = said ?? model.briefSaid
-        let planning = busy == "plan"
-        return VStack(alignment: .leading, spacing: 4) {
-            if let failed, !planning, !model.briefing { Text(failed).fixedSize(horizontal: false, vertical: true) }
-            HStack(spacing: 12) {
-                if planning || model.briefing {
-                    Text(planning ? "טורי מתכנן…" : "טורי כותב תקציר…")
-                } else if model.nextRow() != nil {
-                    Text("יש תוכנית להיום")
-                    link("לחזור לתוכנית") { model.pickNextRow() }
-                } else if model.assistantAtCap {
-                    Text(model.capLine)
-                } else {
-                    if failed == nil { Text("לא ברור ממה להתחיל?") }
-                    if model.brief == nil { link("לכתוב לי תקציר") { model.writeBrief() } }
-                    link("לתכנן לי את היום") { makePlan(replan: false) }
-                }
-            }
-            .lineLimit(1)
-        }
-        .font(Theme.body(12.5)).foregroundStyle(Theme.paperInk2)
-    }
-
     private func link(_ title: String, icon: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if let icon { Image(systemName: icon).font(.system(size: 11, weight: .medium)) }
                 Text(title)
             }
-            .font(Theme.medium(12.5)).foregroundStyle(Theme.ink).lineLimit(1).contentShape(Rectangle())
+            .font(Theme.medium(12.5)).foregroundStyle(Theme.ink).lineLimit(1).frame(minHeight: 24).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -328,26 +412,16 @@ struct PopoverView: View {
         .padding(20)
     }
 
-    /// Turi's card at the top: the day's brief when there is one, as a few rows of a quiet label and one short fact;
-    /// under them the first step, which is what the eye should land on; and, with a plan, one line about the day's
-    /// leaks when there were any. Without a plan the brief's ticket can become the goal ("להתחיל מזה").
+    /// Turi's card over the plan: the day's brief when there is one, as a few rows of a quiet label and one short fact;
+    /// under them the first step, which is what the eye should land on; and one line about the day's leaks.
     @ViewBuilder
-    private func turiSays(_ plan: DayPlan?) -> some View {
+    private func turiSays(_ plan: DayPlan) -> some View {
         let brief = model.brief
-        let step = [brief?.firstStep, plan?.firstStep].compactMap { $0 }.first { !$0.isEmpty }
-        let leaks = plan == nil && !model.today.split ? 0 : model.today.leaks
+        let step = [brief?.firstStep, plan.firstStep].compactMap { $0 }.first { !$0.isEmpty }
+        let leaks = model.today.leaks
         if brief != nil || step != nil || leaks > 0 {
             TuriPanel(title: "טורי", small: brief == nil ? nil : "תקציר להיום", turi: model.config.look.turi) {
-                if let rows = brief?.rows {
-                    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
-                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                            GridRow {
-                                Text(row.label).font(Theme.body(12.5)).foregroundStyle(Theme.paperInk2).lineLimit(1).fixedSize()
-                                Text(row.text).font(Theme.body(14)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                }
+                if let rows = brief?.rows { briefRows(rows) }
                 if let step {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("הצעד הראשון").font(Theme.body(12.5)).foregroundStyle(Theme.paperInk2)
@@ -359,8 +433,16 @@ struct PopoverView: View {
                     Text(model.today.split ? Self.splitLine(leaks) : (leaks == 1 ? "היום יצאת מבלוק פעם אחת" : "היום יצאת מבלוקים \(leaks) פעמים"))
                         .font(Theme.body(13)).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
                 }
-                if plan == nil, brief?.startTitle != nil {
-                    Button("להתחיל בלוק על זה") { model.startFromBrief() }.buttonStyle(TurButton(small: true)).padding(.top, 4)
+            }
+        }
+    }
+
+    private func briefRows(_ rows: [BriefRow]) -> some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                GridRow {
+                    Text(row.label).font(Theme.body(12.5)).foregroundStyle(Theme.paperInk2).lineLimit(1).fixedSize()
+                    Text(row.text).font(Theme.body(14)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -415,29 +497,17 @@ struct PopoverView: View {
         }
     }
 
-    /// The week's wall: once there is a brick on it, and the first time with the line that says what a brick is.
+    /// One click away ("מה עוד היום", "עוד מחכים"): the brief's rows, then what else can become this block's goal with
+    /// one click (where the lane stopped and its next tickets, three rows at most, without the one already offered),
+    /// and today's calendar, when the user switched it on in the settings.
     @ViewBuilder
-    private var wall: some View {
-        let bricks = model.today.bricksToday
-        if model.unseen(.wall) || model.today.bricksByDay.contains(where: { $0 > 0 }) {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel("הקיר של השבוע · לבנה היא 10 דקות", trailing: bricks == 0 ? nil : "\(bricks * 10) דקות היום")
-                if model.unseen(.wall) { Explain(Seen.wall.line) }
-                WeekWall(bricks: model.today.bricksByDay, today: model.today.todayIndex, hollow: model.today.hollowByDay)
-            }
-        }
-    }
-
-    /// What can become this block's goal with one click: where the lane stopped, then its waiting tickets (the ones for
-    /// today first), three rows at most; and today's calendar, when the user switched it on in the settings.
-    @ViewBuilder
-    private var waiting: some View {
-        let stop = lane.flatMap { model.state.stops?[$0.id] }
-        let due = Set(model.dueToday.map(\.id))
-        let mine = lane.map { l in model.items.filter { $0.list == l.list } } ?? []
-        let tickets = (mine.filter { due.contains($0.id) } + mine.filter { !due.contains($0.id) }).prefix(stop == nil ? 3 : 2)
+    private func rest(_ offer: Offer?) -> some View {
+        if model.assistantReady, let rows = model.brief?.rows { briefRows(rows).padding(.top, 8) }
+        let stop = offer?.lead == .stop ? nil : lane.flatMap { model.state.stops?[$0.id] }
+        let offered = if case .ticket = offer?.lead { 1 } else { 0 }
+        let tickets = laneTickets.dropFirst(offered).prefix(stop == nil ? 3 : 2)
         if stop != nil || !tickets.isEmpty {
-            SectionLabel("מחכים ב\(lane?.name ?? ""). לחיצה בוחרת מטרה לבלוק").padding(.top, 12).padding(.bottom, 4)
+            SectionLabel("מחכים ב\(lane?.name ?? ""). לחיצה בוחרת מטרה לבלוק").padding(.top, 8)
             if let stop {
                 pickRow("stop", "בפעם הקודמת עצרת ב: \(stop)", goal: stop) { Image(systemName: "play").font(.system(size: 13)).foregroundStyle(Theme.paperInk2) }
             }
@@ -446,7 +516,7 @@ struct PopoverView: View {
             }
         }
         if !model.events.isEmpty {
-            SectionLabel("היום ביומן").padding(.top, 12).padding(.bottom, 4)
+            SectionLabel("היום ביומן").padding(.top, 8)
             ForEach(model.events.prefix(3)) { event in
                 pickRow(event.id, event.title, goal: event.title, also: {
                     let length = Int(event.end.timeIntervalSince(max(event.start, Date())) / 60)

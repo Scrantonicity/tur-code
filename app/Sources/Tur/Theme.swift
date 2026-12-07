@@ -536,40 +536,6 @@ struct LaneTabs: View {
     }
 }
 
-/// The week as a wall: a column per day, a brick for every ten minutes. Nothing on it ever comes off.
-struct WeekWall: View {
-    let bricks: [Int]
-    let today: Int
-    var hollow: [Int] = []                               // per day: the bricks of blocks that had a leak, drawn as outlines
-    private static let days = ["א", "ב", "ג", "ד", "ה", "ו", "ש"]
-    var firstWeekday = Calendar.current.firstWeekday     // 1 is Sunday: the first column is the Mac's first day of the week
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 6) {
-            ForEach(Array(bricks.enumerated()), id: \.offset) { index, count in
-                VStack(spacing: 2) {
-                    if count > 9 { Text("+\(count - 9)").font(Theme.body(9, bold: true)).foregroundStyle(Theme.paperInk2) }
-                    let outlined = min(hollow.indices.contains(index) ? hollow[index] : 0, min(count, 9))
-                    ForEach(0..<min(count, 9), id: \.self) { brick in
-                        if brick < outlined {
-                            RoundedRectangle(cornerRadius: 2).strokeBorder(Theme.ink, lineWidth: 1.4).frame(height: 8)
-                        } else {
-                            RoundedRectangle(cornerRadius: 2).fill(Theme.ink).frame(height: 8)
-                        }
-                    }
-                    Text(Self.days[(index + firstWeekday - 1) % 7])
-                        .font(index == today ? Theme.body(11, bold: true) : Theme.body(11))
-                        .foregroundStyle(index == today ? Theme.ink : Theme.paperInk2)
-                        .padding(.top, 2)
-                }
-                .frame(maxWidth: .infinity)
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("הקיר של השבוע")
-    }
-}
-
 /// The paper edge of the ticket: a row of bites along the top and the bottom.
 struct Perforated: Shape {
     var bite: CGFloat = 5

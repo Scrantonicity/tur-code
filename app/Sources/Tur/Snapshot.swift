@@ -40,11 +40,7 @@ enum Snapshots {
             shot(labels.padding(12).background(Color(hex: "#E6E9E2")), "menubar", model, dir)
 
             shot(PopoverView(close: {}), "start", model, dir)
-            model.state.seen = nil                     // the first time: the wall with the line that says what a brick is
-            model.today.bricksByDay = [0, 0, 0, 0, 0, 0, 0]
-            shot(PopoverView(close: {}), "start-first-time", model, dir)
-            model.state.seen = [Seen.ticket, .wall, .brick, .receipt, .hold].map(\.rawValue)
-            model.today.bricksByDay = [5, 7, 0, 4, 0, 0, 0]
+            shot(PopoverView(close: {}, moreTime: true, moreDay: true), "start-more", model, dir)      // everything that is one click away, open
 
             model.locked = true                        // the promise at the start
             shot(PopoverView(close: {}), "start-locked", model, dir)
@@ -157,6 +153,7 @@ enum Snapshots {
                   "first": 3, "firstStep": "עשר דקות על שאלה 1 בתרגיל 4"])
             _ = try? await model.makeBrief()
             shot(PopoverView(close: {}), "start-brief", model, dir)
+            shot(PopoverView(close: {}, moreTime: true, moreDay: true), "start-brief-more", model, dir)
             model.events = [Reminders.Event(id: "team", title: "פגישת צוות", start: clock(14), end: clock(14.5))]
             fake(["blocks": [["start": "09:30", "minutes": 25, "lane": lane.name, "goal": "לסכם את הרצאה 6"],
                              ["start": "12:30", "minutes": 50, "lane": lane.name, "goal": "תרגיל 4, שאלות 1 עד 3"],

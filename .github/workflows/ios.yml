@@ -30,6 +30,8 @@ jobs:
           xcodebuild build -project ios/Tur.xcodeproj -scheme Tur \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath ios/build \
             CODE_SIGNING_ALLOWED=NO -quiet
+      - name: What the app holds
+        run: ls ios/build/Build/Products/Debug-iphonesimulator/Tur.app ios/build/Build/Products/Debug-iphonesimulator/Tur.app/PlugIns
       - name: Screenshot every screen
         run: ios/ci/screenshot.sh "${{ steps.sim.outputs.udid }}"
       - uses: actions/upload-artifact@v4

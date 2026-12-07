@@ -1,4 +1,5 @@
 import CoreText
+import ImageIO
 import SwiftUI
 import TurCore
 
@@ -196,8 +197,13 @@ struct TuriView: View {
     let height: CGFloat
 
     var body: some View {
-        Image("turi-" + name).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(height: height)
-            .accessibilityHidden(true)
+        // Read from the file itself: the drawings are loose files in the bundle, shared with the Mac, and a named
+        // image is looked for in the asset catalogue, where they are not (the first build drew nothing here).
+        if let url = Bundle.main.url(forResource: "turi-" + name, withExtension: "png"),
+           let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+            Image(decorative: image, scale: 1).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(height: height)
+        }
     }
 }
 
