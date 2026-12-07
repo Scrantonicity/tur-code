@@ -1,0 +1,68 @@
+name: iOS TestFlight
+on:
+  workflow_dispatch:
+  push:
+    tags: ["ios-v*"]
+concurrency: { group: ios-testflight, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  upload:
+    runs-on: macos-15          # as in ios.yml: Xcode 26.3 on the image that is handed out
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}   # as a secret it is masked in the run's log
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the Apple setup
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for v in TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            [ -n "${!v}" ] || { echo "::error::Missing $v. See phase 0 of docs/plans/2026-12-07-iphone-app.md"; exit 1; }
+          done
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Archive
+        run: |
+          xcodebuild archive -project ios/Tur.xcodeproj -scheme Tur \
+            -destination "generic/platform=iOS" -archivePath "$RUNNER_TEMP/Tur.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER= -quiet
+          # The archive is signed with no certificate: a development profile needs a registered device, and the team
+          # has none (the first tag, 7.12). The export below signs it for the App Store. The entitlements must already
+          # be in the archive, or the upload would be an app with no app group and no iCloud folder.
+          APP="$RUNNER_TEMP/Tur.xcarchive/Products/Applications/Tur.app"
+          codesign -d --entitlements - "$APP" 2>/dev/null > "$RUNNER_TEMP/entitlements.txt"
+          for e in group.app.tur iCloud.app.tur; do
+            grep -q "$e" "$RUNNER_TEMP/entitlements.txt" || { echo "::error::The archive has no entitlement for $e"; exit 1; }
+          done
+          codesign -d --entitlements - "$APP/PlugIns/TurShare.appex" 2>/dev/null | grep -q group.app.tur \
+            || { echo "::error::The share extension in the archive has no app group"; exit 1; }
+      # The key exists on the runner only in this step, after everything that was downloaded has run and gone:
+      # the tool that makes the project and the build itself never see it.
+      - name: Sign and upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/asc.p8"' EXIT
+          umask 077
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+          sed "s/TEAM_ID/$TEAM_ID/" ios/ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Tur.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/asc.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$RUNNER_TEMP/export.log" 2>&1 || failed=1
+          # The run's log may be public, and the signing tool prints the account's certificates and profiles.
+          # Only the outcome is shown.
+          grep -E "error|Validation failed|Invalid|Upload succeeded|Upload failed|EXPORT (SUCCEEDED|FAILED)|warning: exportArchive" "$RUNNER_TEMP/export.log" | cut -c1-600 || true
+          [ -z "${failed:-}" ]
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc.p8"

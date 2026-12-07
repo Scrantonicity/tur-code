@@ -1,0 +1,37 @@
+name: iOS
+on:
+  push:
+    paths: ["ios/**", "app/Package.swift", "app/Sources/TurCore/**", "app/Sources/Tur/Reminders.swift", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: macos-15          # macos-26 runners were not handed out on 7.12 (two runs cancelled in the queue); this image carries Xcode 26.3 too
+    timeout-minutes: 30
+    env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer }
+    steps:
+      - uses: actions/checkout@v4
+      - name: No network code
+        run: |
+          if grep -rnE 'URLSession|NWConnection|CFNetwork' ios app/Sources/TurCore; then
+            echo "::error::tur makes no network request of its own"; exit 1
+          fi
+      - name: Generate the Xcode project
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Pick an iPhone simulator
+        id: sim
+        run: echo "udid=$(ios/ci/iphone-sim.sh)" >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: |
+          xcodebuild build -project ios/Tur.xcodeproj -scheme Tur \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Screenshot every screen
+        run: ios/ci/screenshot.sh "${{ steps.sim.outputs.udid }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ios-screenshots, path: ios/screenshots/, if-no-files-found: ignore }

@@ -1,0 +1,11 @@
+.DS_Store
+app/.build/
+app/.build-app/
+app/build/
+ios/Tur.xcodeproj/
+ios/App/Info.plist
+ios/*/Info.plist
+ios/*/*.entitlements
+ios/build/
+ios/screenshots/
+.public/

@@ -1,0 +1,97 @@
+name: Tur
+options:
+  bundleIdPrefix: app.tur
+  deploymentTarget: { iOS: "26.0" }
+  developmentLanguage: he
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1     # CI sets the build number to the workflow run number
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: ""           # CI passes it from the APPLE_TEAM_ID variable
+    CODE_SIGN_STYLE: Automatic
+packages:
+  tur: { path: ../app }
+targets:
+  Tur:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+      - { path: ../app/Sources/Tur/Reminders.swift }   # the Mac's Reminders adapter, unchanged
+      - { path: ../docs/mockups/fonts, includes: ["*.ttf", "OFL-*.txt"], buildPhase: resources }
+      - { path: ../app/Resources, includes: ["turi-*.png"], buildPhase: resources }
+    dependencies:
+      - { package: tur, product: TurCore }
+      - { target: TurShare }           # the share extension, embedded in the app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.tur.ios
+        TARGETED_DEVICE_FAMILY: "1"    # iPhone only. XcodeGen's own default for a target is "1,2", and it wins over the project's line
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    entitlements:
+      path: App/Tur.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.tur]
+        com.apple.developer.icloud-container-identifiers: [iCloud.app.tur]
+        com.apple.developer.ubiquity-container-identifiers: [iCloud.app.tur]
+        com.apple.developer.icloud-services: [CloudDocuments]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: טור
+        CFBundleDevelopmentRegion: he
+        CFBundleLocalizations: [he]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIAppFonts: [Doto.ttf, Karantina-Bold.ttf, Karantina-Regular.ttf, PlexHebrew-Regular.ttf, PlexHebrew-Medium.ttf, PlexHebrew-SemiBold.ttf, PlexHebrew-Bold.ttf]
+        CFBundleURLTypes: [{ CFBundleURLSchemes: [tur] }]
+        NSRemindersFullAccessUsageDescription: טור שומר כל פתק כתזכורת ברשימות שלך. הוא לא קורא רשימות אחרות.
+        NSUbiquitousContainers:
+          iCloud.app.tur:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: טור
+            NSUbiquitousContainerSupportedFolderLevels: Any
+  # "טור" in every app's share menu: a link or text gets a number with tur closed.
+  TurShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Share
+      - Shared
+      - { path: App/Theme.swift }
+      - { path: ../app/Sources/Tur/Reminders.swift }
+      - { path: ../docs/mockups/fonts, includes: ["*.ttf"], buildPhase: resources }
+    dependencies:
+      - { package: tur, product: TurCore }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.tur.ios.share
+        TARGETED_DEVICE_FAMILY: "1"
+    entitlements:
+      path: Share/TurShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.tur]
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: טור
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIAppFonts: [Doto.ttf, Karantina-Bold.ttf, Karantina-Regular.ttf, PlexHebrew-Regular.ttf, PlexHebrew-Medium.ttf, PlexHebrew-SemiBold.ttf, PlexHebrew-Bold.ttf]
+        NSRemindersFullAccessUsageDescription: טור שומר כל פתק כתזכורת ברשימות שלך. הוא לא קורא רשימות אחרות.
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+schemes:
+  Tur:
+    build: { targets: { Tur: all } }
