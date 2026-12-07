@@ -14,6 +14,8 @@ extension Model {
     /// The number the next ticket gets. Above every number seen in Reminders, given on this phone,
     /// or waiting in a file the share sheet dropped.
     var nextNumber: Int {
+        // ponytail: reads the share folder each time the number is shown. It holds a few small files, and grows only
+        // while Reminders is refused. Keep the highest number in memory if that folder ever gets large.
         let dropped = snapshot ? 0 : store.shareBox.highestNumber()      // snapshot mode reads no file
         return ContextLine.nextNumber(existingNotes: openNotes, lastLogged: max(state.lastNumber, dropped))
     }

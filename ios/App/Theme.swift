@@ -231,7 +231,8 @@ struct Flow: Layout {
     private func rows(_ subviews: Subviews, width: CGFloat) -> [(y: CGFloat, height: CGFloat, sizes: [CGSize])] {
         var rows: [(y: CGFloat, height: CGFloat, sizes: [CGSize])] = []
         var x: CGFloat = 0
-        for size in subviews.map({ $0.sizeThatFits(.unspecified) }) {
+        for var size in subviews.map({ $0.sizeThatFits(.unspecified) }) {
+            size.width = min(size.width, width)         // a long name is cut by its chip, not by the screen's edge
             if rows.isEmpty || x + size.width > width {
                 rows.append((y: rows.last.map { $0.y + $0.height + spacing } ?? 0, height: 0, sizes: []))
                 x = 0

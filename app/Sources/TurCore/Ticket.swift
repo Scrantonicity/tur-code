@@ -107,4 +107,12 @@ public enum LinkDetector {
         guard let text, isBareLink(text) else { return nil }
         return URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
+
+    /// The first web link inside a longer text, such as a caption an app shared with its address in it.
+    public static func firstWebLink(in text: String?) -> URL? {
+        guard let text, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
+        return detector.matches(in: text, range: NSRange(text.startIndex..., in: text)).lazy
+            .compactMap { match in Range(match.range, in: text).flatMap { webLink(String(text[$0])) } }
+            .first
+    }
 }

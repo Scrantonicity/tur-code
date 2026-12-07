@@ -45,3 +45,12 @@ private func cfg() -> Config {
     }
     #expect(LinkDetector.webLink(nil) == nil)
 }
+
+@Test func theFirstWebLinkInsideSharedText() {
+    #expect(LinkDetector.firstWebLink(in: "לראות את זה https://example.com/a?x=1 אחר כך")?.absoluteString == "https://example.com/a?x=1")
+    #expect(LinkDetector.firstWebLink(in: "https://example.com/v")?.absoluteString == "https://example.com/v")
+    #expect(LinkDetector.firstWebLink(in: "שתי כתובות http://example.com/1 ו https://example.com/2")?.absoluteString == "http://example.com/1")
+    #expect(LinkDetector.firstWebLink(in: "בלי קישור בכלל") == nil)
+    #expect(LinkDetector.firstWebLink(in: "קובץ file:///tmp/x ומספר tel:0000") == nil)
+    #expect(LinkDetector.firstWebLink(in: nil) == nil)
+}

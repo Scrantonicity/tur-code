@@ -12,7 +12,8 @@ extension Model {
     /// Saves the settings. The first save records when this phone's setup was born, and every later one when it
     /// last changed: phase 4 decides with them whose lanes win when the phone meets a Mac.
     func saveConfig(now: Date = Date()) {
-        guard !snapshot, !configReadOnly, (try? store.config.save(config)) != nil else { return }
+        guard !snapshot, !configReadOnly, store.peekConfig() != config || state.configBornAt == nil,
+              (try? store.config.save(config)) != nil else { return }
         if state.configBornAt == nil { state.configBornAt = now } else { state.configChangedAt = now }
         saveState()
     }
@@ -21,7 +22,7 @@ extension Model {
     /// permission. A lane that was never named has no list yet: made now, the list would keep the placeholder.
     func setUpLists() async {
         guard !snapshot else { return }
-        if reminders.granted {
+        if reminders.granted, !configReadOnly {     // settings that cannot be saved make no lists
             reminders.ensure(lists: turLists.filter { list in !config.lanes.contains { $0.unnamed && $0.list == list } })
         }
         await sync()

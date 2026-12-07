@@ -51,10 +51,12 @@ struct CaptureScreen: View {
         .onAppear { typing = true }
         .onChange(of: text) { old, new in
             if printed != nil, !new.isEmpty { finish() }       // so does the next thought
-            // The field grows with the text, so Return adds a line. One line added by one key is Return: it takes the number.
-            if new.count == old.count + 1, new.filter(\.isNewline).count > old.filter(\.isNewline).count {
-                text = old
-                take(old)
+            // The field grows with the text, so Return adds a line at the end. That is the key: it takes the number,
+            // with the word as the keyboard corrected it.
+            if new.last?.isNewline == true, old.last?.isNewline != true {
+                let typed = String(new.dropLast())
+                text = typed
+                take(typed)
             }
         }
         .task(id: printed) {

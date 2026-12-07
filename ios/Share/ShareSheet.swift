@@ -9,6 +9,7 @@ struct ShareSheet: View {
     let close: () -> Void
     @State private var touched = false
     @FocusState private var typing: Bool
+    @Environment(\.accessibilityVoiceOverEnabled) private var readAloud
 
     static let notSavedLine = "הפתק לא נשמר. אפשר לנסות שוב"
 
@@ -51,7 +52,7 @@ struct ShareSheet: View {
         .foregroundStyle(Theme.ink)
         .environment(\.layoutDirection, .rightToLeft)
         .preferredColorScheme(.light)
-        .simultaneousGesture(TapGesture().onEnded { touched = true })
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in touched = true })     // a tap or a drag
         .onChange(of: typing) { _, now in
             if now {
                 touched = true
@@ -61,7 +62,7 @@ struct ShareSheet: View {
         .task {
             guard ticket.number != nil else { return }
             try? await Task.sleep(for: .seconds(2.5))
-            if !touched { close() }
+            if !touched, !readAloud { close() }      // read aloud, the sheet takes longer than that: it stays
         }
     }
 }

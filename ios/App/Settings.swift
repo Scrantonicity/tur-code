@@ -43,6 +43,7 @@ struct LanesScreen: View {
     @EnvironmentObject private var model: Model
     @State private var laneID = ""
     @State private var typed: (id: String, text: String)?      // a lane's name as it is being typed, until it is taken
+    @State private var before: Lane?                            // the lane as it was when the typing began
     @State private var follows: Set<String> = []                // lanes never named: the list takes the name typed here
     @FocusState private var naming: Bool
 
@@ -60,6 +61,7 @@ struct LanesScreen: View {
         Binding(get: { typed?.id == lane.id ? typed?.text ?? "" : lane.name }, set: { name in
             guard name != (typed?.id == lane.id ? typed?.text : lane.name) else { return }
             if lane.unnamed, !model.items.contains(where: { $0.list == lane.list }) { follows.insert(lane.id) }
+            if typed?.id != lane.id { before = lane }
             typed = (lane.id, name)
             model.config.rename(lane: lane.id, to: name, listToo: follows.contains(lane.id))
         })
@@ -67,11 +69,16 @@ struct LanesScreen: View {
 
     /// The name is taken: on the keyboard's key, when the field is left, and before anything else changes.
     private func commit() {
-        guard let id = typed?.id else { return }
-        if let name = model.config.lanes.first(where: { $0.id == id })?.name {
-            model.config.rename(lane: id, to: name.trimmingCharacters(in: .whitespacesAndNewlines), listToo: follows.contains(id))
+        guard let id = typed?.id, let wanted = typed?.text.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        // What was typed is taken whole or not at all. Emptied, or another lane's name: the lane is as it was before
+        // the typing, name and list, and never the last prefix that happened to be allowed on the way.
+        if !model.config.rename(lane: id, to: wanted, listToo: follows.contains(id)),
+           let was = before, was.id == id, let at = model.config.lanes.firstIndex(where: { $0.id == id }) {
+            model.config.lanes[at].name = was.name
+            model.config.lanes[at].list = was.list
         }
         typed = nil
+        before = nil
         save()
     }
 
@@ -82,7 +89,12 @@ struct LanesScreen: View {
             Text("תחומים").font(Theme.headline(56))
             Text("תחום הוא דבר אחד שעובדים עליו, למשל לימודים או עבודה. אפשר עד שישה תחומים.")
                 .font(Theme.body(17)).lineSpacing(4).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 12).padding(.bottom, 24)
+                .padding(.top, 12).padding(.bottom, model.configReadOnly ? 12 : 24)
+            if model.configReadOnly {
+                // The settings file is a newer tur's, or could not be read: nothing typed here would be saved.
+                Text("ההגדרות נשמרו בגרסה חדשה יותר של טור. כאן אפשר רק לראות אותן, עד שמעדכנים")
+                    .font(Theme.body(16, bold: true)).fixedSize(horizontal: false, vertical: true).padding(.bottom, 24)
+            }
             Flow {
                 ForEach(Array(lanes.enumerated()), id: \.element.id) { at, lane in
                     Button {
@@ -108,6 +120,7 @@ struct LanesScreen: View {
             }
             if lanes.indices.contains(index) { rows(lanes[index], at: index) }
         }
+        .disabled(model.configReadOnly)
         .onChange(of: naming) { _, now in if !now { commit() } }
         .onDisappear(perform: commit)
     }

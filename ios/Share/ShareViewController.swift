@@ -11,6 +11,12 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        // A call, a locked screen, another app: the sheet may never be closed by hand. What was typed is kept now.
+        for name in [Notification.Name.NSExtensionHostWillResignActive, .NSExtensionHostDidEnterBackground] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { _ = self?.ticket?.keep() }
+            }
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {

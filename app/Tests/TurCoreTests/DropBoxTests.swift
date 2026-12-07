@@ -47,7 +47,9 @@ private func capture(_ n: Int, _ text: String) -> PendingCapture {
     #expect(box.isSaved(name: first))
     #expect(!box.isSaved(name: second))
     #expect(box.take().map(\.item.text) == ["א", "ב"])        // a mark is not an item
+    #expect(box.exists(name: first))
     box.remove(name: first)
+    #expect(!box.exists(name: first))
     #expect(!box.isSaved(name: first))
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == [second])
 }

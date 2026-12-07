@@ -23,6 +23,8 @@ struct Root: View {
     @State private var tab: MainTab
     @State private var path: [SettingsPart]
     @Environment(\.scenePhase) private var phase
+    @State private var away = false                 // the app went to the background
+    @State private var linked = Date.distantPast    // when a tur:// link last chose the screen
 
     private static let shot = Snapshot.name ?? ""
 
@@ -73,10 +75,17 @@ struct Root: View {
         .environment(\.accentHex, model.accentHex)
         .environmentObject(model)
         .onChange(of: phase, initial: true) { _, now in
-            if now == .active { Task { await model.sync() } }
+            if now == .background { away = true }
+            guard now == .active else { return }
+            // A touch on the icon opens the field, also when tur was left on another screen (D85). A link that
+            // opened tur has already chosen the screen.
+            if away, firstStep == nil, Date().timeIntervalSince(linked) > 2 { capturing = true }
+            away = false
+            Task { await model.sync() }
         }
         .onOpenURL { link in
             guard link.scheme == "tur" else { return }
+            linked = Date()
             switch link.host {
             case "capture": capturing = true
             case "queue":

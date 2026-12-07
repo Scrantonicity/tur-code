@@ -46,6 +46,11 @@ public struct DropBox<T: Codable & Sendable>: Sendable {
         FileManager.default.fileExists(atPath: mark(name).path)
     }
 
+    /// False once the collector took the file: its writer must not put it back.
+    public func exists(name: String) -> Bool {
+        FileManager.default.fileExists(atPath: file(name).path)
+    }
+
     private func file(_ name: String) -> URL { directory.appendingPathComponent((name as NSString).lastPathComponent) }
     private func mark(_ name: String) -> URL { file(name).appendingPathExtension("saved") }
 }

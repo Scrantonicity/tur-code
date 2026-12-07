@@ -57,7 +57,7 @@ struct QueueScreen: View {
                     Text(count == 1 ? "פתק אחד" : "\(count) פתקים").font(Theme.body(16)).foregroundStyle(Theme.paperInk2)
                 }
                 .padding(.top, 8)
-                if model.remindersDown { down }
+                if noAccess { down }
                 ForEach(parts) { part in
                     HStack(spacing: 8) {
                         if let hex = part.hex { Dot(hex: hex) }
@@ -98,7 +98,7 @@ struct QueueScreen: View {
 
     /// One ticket: its number and its title, and under an inbox ticket the lanes, each one tap away.
     private func row(_ ticket: Reminders.Item, filing: Bool) -> some View {
-        let link = LinkDetector.webLink(ticket.url) ?? LinkDetector.webLink(ticket.title)   // a web link only: the field is not tur's alone to write
+        let link = LinkDetector.webLink(ticket.url) ?? LinkDetector.firstWebLink(in: ticket.title)   // a web link only: the field is not tur's alone to write
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 Stub(number: ContextLine.number(in: ticket.notes)).frame(width: 44, alignment: .leading)
@@ -135,6 +135,9 @@ struct QueueScreen: View {
         return shown
     }
 
+    /// Reminders is not open to tur, or failed. Said also when nothing waits: the tickets from the Mac are there.
+    private var noAccess: Bool { model.remindersDown || (!model.snapshot && !model.reminders.granted) }
+
     /// Reminders is refused, or failed: the tickets have their numbers and wait on the phone. One line and one action.
     private var down: some View {
         let ask = model.reminders.undecided                 // the system's window can still open
@@ -161,6 +164,7 @@ struct QueueScreen: View {
             Text("כל פתק שנשמר, מהמק או מהטלפון, מחכה כאן עד שמטפלים בו.")
                 .font(Theme.body(17)).lineSpacing(4).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
+            if noAccess { down }
             Spacer(minLength: 24)
             Button("פתק חדש", action: newTicket).buttonStyle(TurButton(filled: true))
         }
