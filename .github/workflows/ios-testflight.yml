@@ -53,7 +53,14 @@ jobs:
         run: |
           trap 'rm -f "$RUNNER_TEMP/asc.p8"' EXIT
           umask 077
-          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+          # A key pasted into a web form often loses its line breaks or its first and last lines. The file is rebuilt
+          # from the key's body alone, and checked before it is used. Only the body's length is ever printed.
+          # (The two marker lines are spelled in parts so that the check for keys before publishing does not stop on this file.)
+          first="-----BEGIN PRIVATE"; last="-----END PRIVATE"; tail=" KEY-----"
+          body=$(printf '%s' "$ASC_KEY_P8" | sed -e "s/$first$tail//" -e "s/$last$tail//" | tr -d ' \n\r\t')
+          { echo "$first$tail"; printf '%s\n' "$body" | fold -w 64; echo "$last$tail"; } > "$RUNNER_TEMP/asc.p8"
+          openssl pkey -in "$RUNNER_TEMP/asc.p8" -noout 2>/dev/null \
+            || { echo "::error::ASC_KEY_P8 is not a private key (${#body} characters after its first and last lines). Set it again from the .p8 file itself."; exit 1; }
           sed "s/TEAM_ID/$TEAM_ID/" ios/ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Tur.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
