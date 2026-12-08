@@ -6,7 +6,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: 0.1.0
+    MARKETING_VERSION: 0.2.0
     CURRENT_PROJECT_VERSION: 1     # CI sets the build number to the workflow run number
     SWIFT_VERSION: "6.0"
     DEVELOPMENT_TEAM: ""           # CI passes it from the APPLE_TEAM_ID variable
